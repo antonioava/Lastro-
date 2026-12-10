@@ -1296,7 +1296,7 @@ function agItems(a,b){
  for(const c of cards()){let k=keyAdd(invKey(c,a),-1);for(let i=0;i<60;i++){const inf=invInfo(c,k);if(inf.due>b)break;if(inf.due>=a){const v=invoice(c,k);if(v.items.length||v.total>0)out.push({kind:'fatura',date:inf.due,title:`Fatura ${c.name}`,amount:v.total,rest:v.rest,st:v.status,sub:ST_L[v.status],ref:{card:c.id,key:k}})}k=keyAdd(k,1)}}
  for(const r of Object.values(S.rec)){if(r.active===false||!r.next||isManual(r))continue;let d=r.next,g=0;while(d<=b&&g++<500){if(d>=a)out.push({kind:'rec',date:d,title:r.name,amount:r.amount,sign:r.type,sub:FREQ[r.freq],ref:{rec:r.id}});d=nextOcc(d,r.freq,r.day)}}
  for(const it of dueItems(a,b,false))if(!it.done&&it.due)out.push({kind:it.type==='receita'?'receber':'conta',date:it.due,title:it.title+(it.person&&!norm(it.title).includes(norm(it.person))?' · '+it.person:''),amount:it.amount,sign:it.type,sub:it.type==='receita'?'previsto':'pagar até esta data',ref:{due:it.key,src:it.src,id:it.id}});
- for(const x of txs())if(x.inst>1&&x.group&&x.date>=a&&x.date<=b)out.push({kind:'parc',date:x.date,title:x.desc,amount:x.amount,sub:(S.acc[x.acc]?.name||'')+(x.date<=t?' · lançada':''),ref:{tx:x.id}});
+ for(const x of txs())if(x.inst>1&&x.group&&x.date>=a&&x.date<=b&&S.acc[x.acc]?.kind!=='credito')out.push({kind:'parc',date:x.date,title:x.desc,amount:x.amount,sub:(S.acc[x.acc]?.name||'')+(x.date<=t?' · lançada':''),ref:{tx:x.id}});
  for(const e of Object.values(S.events)){let d=e.date,g=0;const rep=e.repeat&&e.repeat!=='nao';while(d<=b&&g++<4000){if(d>=a)out.push({kind:'ev',date:d,time:e.time||'',title:e.title,amount:e.amount||0,sub:rep?REP[e.repeat]:'',ref:{ev:e.id}});if(!rep)break;d=nextOcc(d,e.repeat,pd(e.date).getDate())}}
  return out.sort((x,y)=>x.date.localeCompare(y.date)||(x.time||'99').localeCompare(y.time||'99')||x.title.localeCompare(y.title));
 }
@@ -1598,7 +1598,7 @@ function vMes(){
  renda.sort((p,q)=>p.d.localeCompare(q.d));
  const recebidoMes=sum(txs().filter(x=>x.type==='receita'&&x.date>=a&&x.date<=b&&counts(x)));
  const bal=balances(),f=freeInfo(bal,'');
- const groups=parcelGroups().filter(g=>!g.done),dCards=cards().map(c=>({c,v:cardDue(c),iv:invoice(c,invKey(c,t))})).filter(x=>x.v>0);
+ const groups=parcelGroups().filter(g=>!g.done&&S.acc[g.acc]?.kind!=='credito'),dCards=cards().map(c=>({c,v:cardDue(c),iv:invoice(c,invKey(c,t))})).filter(x=>x.v>0);
  const dTot=sum(dCards,x=>x.v)+sum(groups,g=>g.restV);
  const col=(title,c,body,foot)=>`<section class="kcol" style="--c:${c}"><h3>${title}</h3>${body}${foot||''}</section>`;
  let h=`<div class="ph"><div><h1>Contas do Mês</h1><p>O que vence, o que entra e o que já tem dono, mês a mês.</p></div><div class="btns"><button class="btn" data-act="new-bill-r">${ic('inbox')}A receber</button><button class="btn pri" data-act="new-bill">${ic('plus')}Conta a pagar</button></div></div>
