@@ -2078,7 +2078,7 @@ setInterval(()=>{if(S.ready&&runRecs())render()},36e5);
 const FB_CFG={apiKey:"AIzaSyA41wyHJqz0o6l7MtNE5VtqyM6ruIqHIJU",authDomain:"lastro-b539a.firebaseapp.com",projectId:"lastro-b539a",storageBucket:"lastro-b539a.firebasestorage.app",messagingSenderId:"1078067834531",appId:"1:1078067834531:web:37786537f687f31f991916"};
 const FBV='10.12.2';
 const CFG_KEYS=['acc','cat','rec','goals','events','inv','bills','prof'];
-const CL={user:null,status:'off',h:{},busy:false,again:false,t:0,unsub:[],on:false,pend:null,fs:null,auth:null,loaded:false};
+const CL={user:null,status:'off',h:{},b:{},busy:false,again:false,t:0,unsub:[],on:false,pend:null,fs:null,auth:null,loaded:false};
 const cloudPossible=()=>!!FB_CFG&&STANDALONE;
 function hash53(s){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
 function stableJSON(v){if(v===null||typeof v!=='object')return JSON.stringify(v)??'null';if(Array.isArray(v))return '['+v.map(stableJSON).join(',')+']';return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stableJSON(v[k])).join(',')+'}'}
@@ -2096,7 +2096,23 @@ function applyDoc(k,json){
  else{const c=k.slice(2);if(!CFG_KEYS.includes(c))return;if(c==='prof')S.prof={...v,owner:S.prof.owner};else S[c]=v}
 }
 const hKey=()=>'lastro:clh:'+CL.user.uid;
-function saveH(){lsSet(hKey(),JSON.stringify(CL.h))}
+const bKey=()=>'lastro:clb:'+CL.user.uid;
+function saveH(){lsSet(hKey(),JSON.stringify(CL.h));lsSet(bKey(),JSON.stringify(CL.b||{}))}
+function loadB(uid){try{return JSON.parse(lsGet('lastro:clb:'+uid)||'{}')}catch(e){return{}}}
+/* merge de 3 vias por item (lançamento etc.): l=local, c=nuvem, b=última versão sincronizada */
+function mergeDoc(k,l,c,b,pref){
+ const P=x=>{try{return x?JSON.parse(x):{}}catch(e){return{}}};
+ const L=P(l),C=P(c),B=P(b);
+ if(k==='c:prof'){const lu=+L.updatedAt||0,cu=+C.updatedAt||0;return cu>=lu?c:l}
+ const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y),out={};
+ for(const id of new Set([...Object.keys(L),...Object.keys(C)])){
+  const lv=L[id],cv=C[id],bv=B[id];let v;
+  if(eq(lv,cv))v=lv;
+  else if(eq(lv,bv))v=cv;       // só a nuvem mudou (inclui exclusão)
+  else if(eq(cv,bv))v=lv;       // só este aparelho mudou
+  else v=pref==='local'?(lv!==undefined?lv:cv):(cv!==undefined?cv:lv);
+  if(v!==undefined)out[id]=v}
+ return stableJSON(out)}
 function setCS(s){if(CL.status===s)return;CL.status=s;paintCloud();if(UI.route==='config')schedule()}
 function paintCloud(){const b=$('#cloudBtn');if(!b)return;b.hidden=!cloudPossible();const s=!CL.user?'out':CL.pend?'pend':CL.status;b.dataset.s=s;const t={out:'Entrar para sincronizar',ok:'Sincronizado',sync:'Sincronizando…',erro:'Erro ao sincronizar',offline:'Sem internet: as alterações sobem quando voltar',pend:'Escolha quais dados usar'}[s]||'Conta';b.title=t;b.setAttribute('aria-label',t)}
 function cloudQueue(){if(!CL.on)return;clearTimeout(CL.t);CL.t=setTimeout(syncNow,700)}
@@ -2108,7 +2124,7 @@ async function syncNow(){
  CL.busy=true;setCS(navigator.onLine?'sync':'offline');
  try{
   for(let i=0;i<ops.length;i+=400){const b=CL.fs.batch();for(const [k,j] of ops.slice(i,i+400)){if(j===undefined||(k.startsWith('m:')&&j==='{}'))b.delete(docRef(k));else b.set(docRef(k),{j,at:Date.now()})}await b.commit()}
-  for(const [k,j,lh] of ops){if(j===undefined||(k.startsWith('m:')&&j==='{}'))delete CL.h[k];else CL.h[k]=lh}
+  for(const [k,j,lh] of ops){if(j===undefined||(k.startsWith('m:')&&j==='{}')){delete CL.h[k];delete CL.b[k]}else{CL.h[k]=lh;CL.b[k]=j}}
   saveH();setCS('ok');
  }catch(e){console.warn('sync',e);setCS('erro');if(e&&e.code==='permission-denied')toast('A nuvem recusou os dados. Confira as regras do Firestore.','err')}
  CL.busy=false;if(CL.again){CL.again=false;cloudQueue()}
@@ -2120,8 +2136,9 @@ function onRemote(snap){
   const k=(c.doc.ref.parent.id==='months'?'m:':'c:')+c.doc.id,j=c.type==='removed'?null:(c.doc.data()||{}).j;
   const rh=j==null?null:hash53(j);if(rh===(CL.h[k]??null))return;
   const loc=cloudDocs()[k],lh=loc===undefined?null:hash53(loc);
-  if(lh!==(CL.h[k]??null))return; // alteração local ainda não enviada: ela vence
-  applyDoc(k,j);if(rh)CL.h[k]=rh;else delete CL.h[k];ch=true;
+  if(lh!==(CL.h[k]??null)){ // alteração local ainda não enviada: junta item a item
+   const mj=mergeDoc(k,loc,j,CL.b[k],'local');applyDoc(k,mj);if(rh){CL.h[k]=rh;CL.b[k]=j}else{delete CL.h[k];delete CL.b[k]}ch=true;cloudQueue();return}
+  applyDoc(k,j);if(rh){CL.h[k]=rh;CL.b[k]=j}else{delete CL.h[k];delete CL.b[k]}ch=true;
  });
  if(ch){saveH();migrate();runRecs(true);saveLocal();schedule();setCS('ok')}
 }
@@ -2138,20 +2155,24 @@ async function startSync(user){
  const empty=!Object.keys(cloud).some(k=>k!=='c:prof'&&k!=='c:cat');
  const local=cloudDocs();
  let saved={};try{saved=JSON.parse(lsGet('lastro:clh:'+user.uid)||'{}')}catch(e){}
+ const savedB=loadB(user.uid);
  const mine=S.prof.owner===user.uid;
- const take=()=>{for(const k of new Set([...Object.keys(local),...Object.keys(cloud)]))applyDoc(k,cloud[k]??null);CL.h={};for(const k in cloud)CL.h[k]=hash53(cloud[k])};
+ const mkB=()=>{CL.b={};for(const k in cloud)CL.b[k]=cloud[k]};
+ const take=()=>{for(const k of new Set([...Object.keys(local),...Object.keys(cloud)]))applyDoc(k,cloud[k]??null);CL.h={};for(const k in cloud)CL.h[k]=hash53(cloud[k]);mkB()};
  const go=mode=>{
   CL.pend=null;
   if(mode==='cloud'){take()}
-  else if(mode==='device'){CL.h={};for(const k in cloud)CL.h[k]=hash53(cloud[k])}
+  else if(mode==='device'){CL.h={};for(const k in cloud)CL.h[k]=hash53(cloud[k]);mkB()}
   else{ // mesmo usuário: junta documento por documento
-   CL.h={};
+   CL.h={};mkB();
    for(const k of new Set([...Object.keys(local),...Object.keys(cloud)])){
     const lh=local[k]!==undefined?hash53(local[k]):null,ch=cloud[k]!==undefined?hash53(cloud[k]):null,sh=saved[k]??null;
     if(ch)CL.h[k]=ch;
     if(lh===ch)continue;
     if(lh===sh&&ch!==sh)applyDoc(k,cloud[k]??null); // só a nuvem mudou
-    // se só o aparelho mudou (ou os dois), o envio abaixo vence
+    else if(ch&&lh&&savedB[k]!==undefined)applyDoc(k,mergeDoc(k,local[k],cloud[k],savedB[k],'cloud')); // os dois mudaram: junta item a item
+    else if(ch&&lh)applyDoc(k,mergeDoc(k,local[k],cloud[k],'{}','cloud')); // sem base (1ª vez após atualização): une, nuvem prevalece
+    // se só o aparelho mudou, o envio abaixo vence
    }
   }
   S.prof={...S.prof,owner:user.uid};migrate();runRecs(true);saveLocal();saveH();
@@ -2194,7 +2215,7 @@ async function cloudInit(){
   CL.auth=firebase.auth();CL.fs=firebase.firestore();CL.loaded=true;
   try{CL.auth.languageCode='pt'}catch(e){}
   CL.auth.getRedirectResult().catch(e=>toast(authMsg(e),'err'));
-  CL.auth.onAuthStateChanged(u=>{CL.user=u||null;if(u)startSync(u);else{stopSync();CL.pend=null;setCS('off')}paintCloud();if(UI.route==='config')render()});
+  CL.auth.onAuthStateChanged(u=>{CL.user=u||null;CL.b=u?loadB(u.uid):{};if(u)startSync(u);else{stopSync();CL.pend=null;setCS('off')}paintCloud();if(UI.route==='config')render()});
  }catch(e){console.warn(e);CL.status='erro';paintCloud()}
 }
 window.addEventListener('online',()=>{if(CL.on){setCS('sync');cloudQueue()}else if(CL.user)startSync(CL.user)});
