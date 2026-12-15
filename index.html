@@ -954,7 +954,7 @@ function vDashboard(){
  if(!all.length&&!accList().length)return `<div class="ph"><div><h1>Dashboard</h1><p>Seu resumo financeiro aparece aqui.</p></div></div><div class="card">${empty('Comece cadastrando suas contas','Use a configuração inicial para cadastrar contas, cartões e contas fixas, ou registre uma transação.','Configuração inicial','setup')}</div>`;
  const cur=filt(all),prev=filt(all,F,r.prev),s=sums(cur),ps=sums(prev),bal=balances(),f=freeInfo(bal,F.acc);
  const A=F.acc&&S.acc[F.acc],more=['type','cat','method','rec','src'].filter(k=>F[k]).length;
- let h=`<div class="ph"><div><h1>Dashboard</h1><p>${esc(r.label)}${A?' · '+esc(A.name):''}</p></div><div class="btns"><button class="btn pri" data-act="new-tx">${ic('plus')}Nova transação</button></div></div>${S.autoMsg?`<div class="note info"><p>${S.autoMsg} ${S.autoMsg===1?'lançamento recorrente foi registrado':'lançamentos recorrentes foram registrados'} automaticamente desde sua última visita.</p><a class="btn sm" href="#recorrentes">Ver recorrentes</a></div>`:''}${backupNote()}${demoNote()}
+ let h=`<div class="ph"><div><h1>Dashboard</h1><p>${esc(r.label)}${A?' · '+esc(A.name):''}</p></div><div class="btns"><button class="btn" data-act="resumo-pdf">${ic('download')}Criar meu resumo financeiro</button><button class="btn pri" data-act="new-tx">${ic('plus')}Nova transação</button></div></div>${S.autoMsg?`<div class="note info"><p>${S.autoMsg} ${S.autoMsg===1?'lançamento recorrente foi registrado':'lançamentos recorrentes foram registrados'} automaticamente desde sua última visita.</p><a class="btn sm" href="#recorrentes">Ver recorrentes</a></div>`:''}${backupNote()}${demoNote()}
  <div class="fwrap">${filterBar(UI.moreF?['period','acc','type','cat','method','rec','src']:['period','acc'])}<button class="btn sm fmore" data-act="more-f">${ic('list')}${UI.moreF?'Menos filtros':'Mais filtros'}${more&&!UI.moreF?` (${more})`:''}</button></div>
  <div class="dash1">
   <section class="card hero" aria-label="Seu dinheiro hoje">
@@ -1938,6 +1938,35 @@ function impStep(el,text,name){
 /* backup */
 function backupJSON(){return JSON.stringify({app:'lastro',version:2,exported:new Date().toISOString(),data:{tx:S.tx,acc:S.acc,cat:S.cat,rec:S.rec,goals:S.goals,events:S.events,inv:S.inv,bills:S.bills,prof:S.prof}},null,1)}
 function markBackup(){S.prof={...S.prof,lastBackup:new Date().toISOString()};save();render()}
+function resumoPDF(){
+ const t=TODAY(),bal=balances(),f=freeInfo(bal,''),k=t.slice(0,7),[y,m]=k.split('-').map(Number);
+ const items=dueItems(`${k}-01`,iso(new Date(y,m,0)),true),pay=items.filter(i=>i.type==='despesa'&&!i.done),rec=items.filter(i=>i.type==='receita'&&!i.done);
+ const nx=dueItems(iso(new Date(y,m,1)),iso(new Date(y,m+1,0)),false).filter(i=>i.type==='despesa'&&!i.done);
+ const contas=accList().filter(a=>a.kind!=='credito'&&!isLinked(a)),cs=cards().map(c=>({c,v:cardDue(c)})).filter(x=>x.v>0);
+ const groups=parcelGroups().filter(g=>!g.done&&S.acc[g.acc]?.kind!=='credito');
+ const mon=filt(txs(),{...FDEF,period:'mes'}),sm=sums(mon);
+ const tb=(rows,head)=>rows.length?`<table><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td${i?' class="r"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="m">Nada por aqui.</p>';
+ const it=i=>[esc(i.title)+(i.person?' · '+esc(i.person):''),i.due?fmtBR(i.due):'sem data',money(i.amount)];
+ const tot=a=>money(sum(a));
+ const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Resumo financeiro ${t}</title><style>
+ body{font:13px/1.45 system-ui,Arial,sans-serif;color:#1b2333;margin:28px}h1{font-size:22px;margin:0}h2{font-size:15px;margin:22px 0 6px;border-bottom:1px solid #d5dbe6;padding-bottom:4px}
+ .m{color:#6b7790}table{width:100%;border-collapse:collapse}th,td{padding:5px 6px;text-align:left;border-bottom:1px solid #eef1f6}.r{text-align:right}
+ .k{display:flex;gap:10px;margin-top:14px}.k div{flex:1;border:1px solid #d5dbe6;border-radius:8px;padding:10px}.k small{color:#6b7790;display:block}.k b{font-size:17px}.neg{color:#c0304a}.pos{color:#1b8a5a}
+ @media print{body{margin:12mm}}</style></head><body>
+ <h1>Resumo financeiro</h1><div class="m">Lastro · ${fmtBR(t)}</div>
+ <div class="k"><div><small>Saldo em conta</small><b>${money(bal.total)}</b></div><div><small>Faturas a pagar</small><b class="neg">${money(f.due)}</b></div><div><small>Livre agora</small><b class="${f.free<0?'neg':'pos'}">${money(f.free)}</b></div><div><small>Se tudo chegar</small><b>${money(f.full)}</b></div></div>
+ <h2>Situação atual</h2>${tb(contas.map(a=>[esc(a.name),money(bal.b[a.id])]),['Conta','Saldo'])}
+ <p>Receitas do mês: <b>${money(sm.rec)}</b> · Despesas do mês: <b>${money(sm.des)}</b></p>
+ <h2>A pagar neste mês (${tot(pay)})</h2>${tb(pay.map(it),['Conta','Vencimento','Valor'])}
+ <h2>Faturas de cartão em aberto (${money(sum(cs,x=>x.v))})</h2>${tb(cs.map(x=>[esc(x.c.name),'',money(x.v)]),['Cartão','','Valor'])}
+ <h2>A receber neste mês (${tot(rec)})</h2>${tb(rec.map(it),['Origem','Previsão','Valor'])}
+ <h2>Parcelamentos em andamento (${money(sum(groups,g=>g.restV))})</h2>${tb(groups.map(g=>[esc(g.desc),g.remaining+' restantes, até '+fmtBR(g.end),money(g.restV)]),['Compra','Situação','Restante'])}
+ <h2>Para adiantar: contas do próximo mês (${tot(nx)})</h2>${tb(nx.map(it),['Conta','Vencimento','Valor'])}
+ </body></html>`;
+ const fr=document.createElement('iframe');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(fr);
+ fr.srcdoc=html;fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){toast('Não foi possível gerar o PDF.','err')}setTimeout(()=>fr.remove(),60000)};
+ toast('Na janela de impressão, escolha "Salvar como PDF".');
+}
 async function doBackup(copy){
  const data=backupJSON();
  if(copy){try{await navigator.clipboard.writeText(data);toast('Backup copiado. Cole num arquivo .json para guardar.');markBackup()}catch(e){toast('Não foi possível copiar.','err')}return}
@@ -2044,6 +2073,7 @@ function doAct(a,el){
   case 'install':if(DESK&&DESK.install)DESK.install.request().then(r=>{if(r==='installed')toast('Instalando o Lastro como app…');else if(r==='failed'||r==='unavailable')toast('Não foi possível instalar agora.','err');refreshInst()}).catch(()=>toast('Não foi possível instalar agora.','err'));break;
   case 'open-app':if(DESK&&DESK.install&&DESK.install.open)DESK.install.open().catch(()=>{});break;
   case 'backup':doBackup();break;
+  case 'resumo-pdf':resumoPDF();break;
   case 'login':if(WZ.open){WZ.open=false;$('#modal').innerHTML=''}loginModal();break;
   case 'logout':logout();break;
   case 'cloud-sync':if(CL.user){CL.on?syncNow():startSync(CL.user)}break;
