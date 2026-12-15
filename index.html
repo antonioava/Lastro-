@@ -1942,6 +1942,10 @@ function markBackup(){S.prof={...S.prof,lastBackup:new Date().toISOString()};sav
 function resumoPDF(){
  const t=TODAY(),bal=balances(),f=freeInfo(bal,''),k=t.slice(0,7),[y,m]=k.split('-').map(Number);
  const items=dueItems(`${k}-01`,iso(new Date(y,m,0)),true),pay=items.filter(i=>i.type==='despesa'&&!i.done),rec=items.filter(i=>i.type==='receita'&&!i.done);
+ const fim=iso(new Date(y,m,0));
+ for(const r of Object.values(S.rec)){if(isManual(r)||r.active===false||!r.next||(r.type!=='receita'&&r.type!=='despesa'))continue;let d=r.next,g=0;
+  while(d&&d<=fim&&g++<40){if(d>=t)(r.type==='receita'?rec:pay).push({title:r.name+' (recorrente)',due:d,amount:r.amount,type:r.type});d=nextOcc(d,r.freq,r.day)}}
+ rec.sort((p,q)=>(p.due||'').localeCompare(q.due||''));pay.sort((p,q)=>(p.due||'').localeCompare(q.due||''));
  const nx=dueItems(iso(new Date(y,m,1)),iso(new Date(y,m+1,0)),false).filter(i=>i.type==='despesa'&&!i.done);
  const contas=accList().filter(a=>a.kind!=='credito'&&!isLinked(a)),cs=cards().map(c=>({c,v:cardDue(c)})).filter(x=>x.v>0);
  const groups=parcelGroups().filter(g=>!g.done&&S.acc[g.acc]?.kind!=='credito');
