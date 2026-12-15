@@ -1115,10 +1115,29 @@ function vFaturas(){
   <div class="facts"><div><small>Vencimento</small><b class="num">${fmtBR(inv.due)}</b></div><div><small>Fechamento</small><b class="num">${fmtBR(inv.close)}</b></div><div><small>Pago</small><b class="num pos">${money(inv.paid)}</b></div><div><small>Falta pagar</small><b class="num ${inv.rest?'neg':''}">${money(inv.rest)}</b></div></div>
   <div class="kv"><span class="mute">Limite usado</span><b class="num">${money(used)} de ${money(lim)}</b></div><div class="bar" style="margin:8px 0 6px"><i style="width:${up}%;background:${up>80?'var(--red)':esc(card.color||'var(--brand)')}"></i></div><div class="sm mute">${money(lim-used)} disponível · inclui parcelas futuras</div>
   <div class="btns" style="margin-top:16px"><button class="btn pri" data-act="pay-inv" ${inv.rest>0?'':'disabled'} style="flex:1">${ic('cash')}${inv.status==='paga'?'Fatura paga':'Pagar fatura'}</button></div>
+  <div class="btns" style="margin-top:8px"><button class="btn" data-act="inv-total" style="flex:1">${ic('edit')}Informar total da fatura</button></div>
   ${inv.pays.length?`<div class="sec-t" style="margin-top:18px">Pagamentos</div>${inv.pays.map(t=>txRow(t,false,true)).join('')}`:''}
  </section>
  <section class="card"><div class="ch"><h3>Compras nesta fatura</h3><span class="sm mute">${inv.items.length} ${inv.items.length===1?'lançamento':'lançamentos'}</span></div>${inv.items.length?txGroups(sortTx(inv.items,'date-desc'),true):empty('Nenhuma compra nesta fatura',`Compras feitas entre ${fmtBR(inv.start)} e ${fmtBR(inv.lastBuy)} no ${esc(card.name)} aparecem aqui.`,'Nova compra','new-tx')}</section></div>`;
  return h;
+}
+function invTotalForm(){
+ const card=S.acc[UI.fCard];if(!card)return;const inv=invoice(card,UI.fKey);
+ const ex=inv.items.find(t=>t.opening);
+ const cur=inv.items.filter(t=>!t.opening&&t.type==='despesa').reduce((n,t)=>n+t.amount,0);
+ modal(`Informar total da fatura de ${keyLabel(inv.key)}`,`<p class="sm mute" style="margin-top:0">${esc(card.name)} · não precisa detalhar as compras. O valor entra como "Saldo inicial da fatura" e não conta como gasto do mês.</p>
+ ${cur?`<p class="hint">Esta fatura já tem ${money(cur)} em compras lançadas. O valor abaixo é somado a elas.</p>`:''}
+ <div class="fld"><label for="it-val">Valor que já está na fatura</label><div class="money-in"><span>R$</span><input id="it-val" class="big-in num" inputmode="numeric" value="${ex?fmtNum(ex.amount):''}" placeholder="0,00"></div></div>
+ <p class="err" id="it-err"></p>`,
+ `<button class="btn" data-act="close-modal">Cancelar</button><button class="btn pri" id="it-ok">Salvar</button>`,md=>{
+  maskMoney($('#it-val',md));
+  $('#it-ok',md).onclick=()=>{const v=centsOf($('#it-val',md));
+   if(!v&&!ex)return $('#it-err',md).textContent='Informe o valor.';
+   if(ex){if(v)ex.amount=v,ex.ts=Date.now();else delete S.tx[ex.id]}
+   else{const t0=TODAY(),d=t0<inv.start?inv.start:t0>inv.lastBuy?inv.lastBuy:t0,tid='t'+newId(),other=(catList().find(c=>norm(c.name)==='outros')||{}).id||null;
+    S.tx[tid]={id:tid,type:'despesa',amount:v,desc:'Saldo inicial da fatura',date:d,acc:card.id,to:'',cat:other,rec:'unica',inst:1,instNo:1,note:'Valor que já estava na fatura quando você começou a usar o Lastro.',src:'manual',opening:true,ts:Date.now()}}
+   save();closeModal();toast('Total da fatura atualizado');render()};
+ });
 }
 function payForm(){
  const card=S.acc[UI.fCard];if(!card)return;const inv=invoice(card,UI.fKey);
@@ -2010,6 +2029,7 @@ function doAct(a,el){
   case 'edit-cat':if(S.cat[id])catForm(S.cat[id]);break;
   case 'del-cat':closeModal();delCat(id);break;
   case 'new-acc':closeModal();accForm();break;
+  case 'inv-total':closeModal();invTotalForm();break;
   case 'new-card':closeModal();accForm(null,{kind:'credito'});break;
   case 'edit-acc':if(S.acc[id])accForm(S.acc[id]);break;
   case 'del-acc':closeModal();delAcc(id);break;
