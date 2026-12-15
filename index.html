@@ -577,7 +577,7 @@ function parseDate(s){
 
 /* ============ constantes ============ */
 const TYPES={despesa:{l:'Despesa',pl:'Despesas',c:'neg'},receita:{l:'Receita',pl:'Receitas',c:'pos'},investimento:{l:'Investimento',pl:'Investimentos',c:'invc'},transferencia:{l:'Transferência',pl:'Transferências',c:'mute'}};
-const KINDS={corrente:{l:'Conta corrente',i:'bank'},poupanca:{l:'Conta poupança',i:'piggy'},credito:{l:'Cartão de crédito',i:'card'},debito:{l:'Cartão de débito',i:'card'},pix:{l:'Pix',i:'pix'},dinheiro:{l:'Dinheiro',i:'cash'}};
+const KINDS={corrente:{l:'Conta corrente',i:'bank'},poupanca:{l:'Conta poupança',i:'piggy'},caixinha:{l:'Caixinha',i:'piggy'},credito:{l:'Cartão de crédito',i:'card'},debito:{l:'Cartão de débito',i:'card'},pix:{l:'Pix',i:'pix'},dinheiro:{l:'Dinheiro',i:'cash'}};
 const FREQ={semanal:'Semanal',mensal:'Mensal',anual:'Anual'};
 const RECS={unica:'Única',...FREQ};
 const BRANDS=['Visa','Mastercard','Elo','American Express','Hipercard','Outra'];
@@ -798,9 +798,9 @@ function balances(upto=TODAY()){
  for(const t of txs())for(const [id,d] of legs(t)){const A=S.acc[id];if(!A)continue;
   if(A.kind==='credito')used[id]=(used[id]||0)-d;
   else if(t.date<=upto){const o=isLinked(A)?A.linked:id;b[o]=(b[o]||0)+d}}
- let total=0;for(const a of Object.values(S.acc))if(a.kind!=='credito'&&!isLinked(a))total+=b[a.id]||0;
+ let total=0,box=0;for(const a of Object.values(S.acc))if(a.kind==='caixinha')box+=b[a.id]||0;else if(a.kind!=='credito'&&!isLinked(a))total+=b[a.id]||0;
  let limit=0,usedT=0;for(const a of Object.values(S.acc))if(a.kind==='credito'){limit+=a.limit||0;usedT+=Math.max(0,used[a.id]||0)}
- return {b,used,total,limit,avail:limit-usedT};
+ return {b,used,total,box,limit,avail:limit-usedT};
 }
 function sortTx(list,s=F.sort){
  const c={'date-desc':(a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0),'date-asc':(a,b)=>a.date.localeCompare(b.date),'val-desc':(a,b)=>b.amount-a.amount,'val-asc':(a,b)=>a.amount-b.amount,'name':(a,b)=>a.desc.localeCompare(b.desc,'pt-BR')}[s]||((a,b)=>b.date.localeCompare(a.date));
@@ -1203,7 +1203,7 @@ function vMeios(){
  let h=`<div class="ph"><div><h1>Meios de Pagamento</h1><p>Organizados por banco: a conta e o Pix, o débito e o cartão de crédito dela ficam juntos.</p></div><div class="btns"><button class="btn" data-act="transfer" ${list.length<2?'disabled':''}>${ic('swap')}Transferir entre contas</button><button class="btn pri" data-act="new-acc">${ic('plus')}Novo meio</button></div></div>`;
  if(!list.length)return h+`<section class="card">${empty('Nenhum meio de pagamento','Cadastre sua conta corrente, cartões, Pix ou dinheiro para registrar transações e acompanhar saldos.','Cadastrar meio','new-acc')}</section>`;
  const fAll=freeInfo(bal,'');
- h+=`<div class="tots">${tot('Saldo em conta hoje',money(bal.total),bal.total<0?'neg':'','var(--green)','soma das contas e dinheiro')}${tot('Faturas a pagar',money(fAll.due),fAll.due?'neg':'','var(--red)','fatura atual + anteriores em aberto')}${tot('Livre agora',money(fAll.free),fAll.free<0?'neg':'pos','var(--brand)','em conta − faturas − contas do mês')}${tot('Limite disponível',money(bal.avail),'','var(--inv)',`de ${money(bal.limit)} nos cartões`)}</div>`;
+ h+=`<div class="tots">${tot('Saldo em conta hoje',money(bal.total),bal.total<0?'neg':'','var(--green)','soma das contas e dinheiro'+(bal.box?' · fora das caixinhas ('+money(bal.box)+')':''))}${tot('Faturas a pagar',money(fAll.due),fAll.due?'neg':'','var(--red)','fatura atual + anteriores em aberto')}${tot('Livre agora',money(fAll.free),fAll.free<0?'neg':'pos','var(--brand)','em conta − faturas − contas do mês')}${tot('Limite disponível',money(bal.avail),'','var(--inv)',`de ${money(bal.limit)} nos cartões`)}</div>`;
  for(const b of banks()){const mem=members(b.id),f=freeInfo(bal,b.id);
   h+=`<section class="bgroup"><div class="bg-h"><div><h2>${esc(b.name)}</h2><span class="sm mute">${KINDS[b.kind]?.l||''}${mem.length?' · '+mem.length+(mem.length===1?' meio ligado':' meios ligados'):''}</span></div><div class="bg-n"><span><small>Em conta</small><b class="num">${money(f.base)}</b></span>${mem.some(m=>m.kind==='credito')?`<span><small>Faturas</small><b class="num neg">${f.due?'−'+money(f.due):money(0)}</b></span><span><small>Livre</small><b class="num ${f.free<0?'neg':'pos'}">${money(f.free)}</b></span>`:''}<button class="btn sm" data-act="new-acc-in" data-id="${esc(b.id)}">${ic('plus')}Adicionar meio</button></div></div><div class="mgrid">${[b,...mem].map(a=>meioCard(a,bal,mon)).join('')}</div></section>`}
  const orph=list.filter(a=>!isBank(a)&&!bankOf(a));
@@ -1217,6 +1217,7 @@ function meioCard(a,bal,mon){
  if(a.kind==='credito'){const used=Math.max(0,bal.used[a.id]||0),lim=a.limit||0,p=lim?Math.min(100,used/lim*100):0,inv=invoice(a,invKey(a,TODAY()));
   body=`<div><div class="sm mute">Limite disponível</div><div class="val num">${money(lim-used)}</div></div><div class="bar"><i style="width:${p}%;background:${p>80?'var(--red)':esc(col)}"></i></div><div class="kv"><span class="mute">Em uso</span><b class="num">${money(used)}</b></div><div class="kv"><span class="mute">Limite</span><b class="num">${money(lim)}</b></div><div class="kv"><span class="mute">Fatura atual</span><b class="num">${money(inv.total)}</b></div><div class="sm mute">${esc(a.brand||'')}${a.brand?' · ':''}Fecha dia ${a.closeDay||'—'} · Vence dia ${a.dueDay||'—'}${payAcc(a)?' · paga com '+esc(S.acc[payAcc(a)].name):''}</div><button class="btn sm" data-act="see-inv" data-id="${esc(a.id)}">${ic('bill')}Ver faturas</button>`}
  else if(isLinked(a)){const L=S.acc[a.linked];body=`<div><div class="sm mute">Gasto neste mês</div><div class="val num ${spent?'neg':''}">${money(spent)}</div></div><div class="sm mute">Usa o saldo de ${esc(L.name)} (${money(bal.b[L.id])} hoje)</div>`}
+ else if(a.kind==='caixinha')body=`<div><div class="sm mute">Guardado na caixinha</div><div class="val num ${bal.b[a.id]<0?'neg':''}">${money(bal.b[a.id])}</div></div><div class="kv"><span class="mute">Saldo inicial</span><b class="num">${money(a.initial||0)}</b></div><div class="btns" style="margin-top:8px"><button class="btn sm" data-act="box-in" data-id="${esc(a.id)}">${ic('plus')}Guardar</button><button class="btn sm" data-act="box-out" data-id="${esc(a.id)}">${ic('down')}Resgatar</button></div>`;
  else body=`<div><div class="sm mute">Saldo atual</div><div class="val num ${bal.b[a.id]<0?'neg':''}">${money(bal.b[a.id])}</div></div><div class="kv"><span class="mute">Saldo inicial</span><b class="num">${money(a.initial||0)}</b></div><div class="kv"><span class="mute">Saídas neste mês</span><b class="num neg">${money(spent)}</b></div>`;
  return `<section class="card mcard"><span class="stripe" style="background:${esc(col)}"></span><div class="hd"><span class="cico" style="background:${esc(col)}22;color:${esc(col)}">${ic(K.i)}</span><div><b>${esc(a.name)}</b><span>${K.l}</span></div><button class="ibtn" style="width:38px;height:38px" data-act="edit-acc" data-id="${esc(a.id)}" aria-label="Editar ${esc(a.name)}">${ic('edit')}</button></div>${body}</section>`;
 }
@@ -2069,6 +2070,7 @@ function doAct(a,el){
   case 'f-step':UI.fKey=keyAdd(UI.fKey,+el.dataset.d);render();break;
   case 'pay-inv':payForm();break;
   case 'transfer':transferForm();break;
+  case 'box-in':case 'box-out':{const o=accList().find(x=>x.kind!=='credito'&&x.kind!=='caixinha'&&!isLinked(x));if(!o||!S.acc[id])return toast('Cadastre uma conta corrente para guardar ou resgatar.');const inn=a==='box-in';txForm(null,{type:'transferencia',desc:inn?'Guardar na caixinha '+S.acc[id].name:'Resgate da caixinha '+S.acc[id].name,acc:inn?o.id:id,to:inn?id:o.id});break}
   case 'import':ioModal();break;
   case 'install':if(DESK&&DESK.install)DESK.install.request().then(r=>{if(r==='installed')toast('Instalando o Lastro como app…');else if(r==='failed'||r==='unavailable')toast('Não foi possível instalar agora.','err');refreshInst()}).catch(()=>toast('Não foi possível instalar agora.','err'));break;
   case 'open-app':if(DESK&&DESK.install&&DESK.install.open)DESK.install.open().catch(()=>{});break;
