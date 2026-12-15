@@ -883,8 +883,9 @@ function storeNote(){
 }
 function backupNote(){
  const own=txs().some(t=>!t.demo);if(!own)return '';
+ if(CL.user)return '';
  const lb=S.prof.lastBackup;if(lb&&daysBetween(lb.slice(0,10),TODAY())<7)return '';
- return `<div class="note info"><p><b>${lb?`Seu último backup foi em ${fmtBR(lb.slice(0,10))}.`:'Você ainda não fez backup.'}</b> Seus dados ficam guardados só neste navegador; baixe uma cópia de vez em quando.</p><button class="btn sm" data-act="backup">${ic('download')}Baixar backup</button></div>`;
+ return `<div class="note info"><p><b>${lb?`Seu último backup foi em ${fmtBR(lb.slice(0,10))}.`:'Você ainda não fez backup.'}</b> Seus dados ficam guardados só neste navegador; baixe uma cópia de vez em quando.</p>${cloudPossible()?`<button class="btn sm" data-act="login">Entrar na minha conta</button>`:''}<button class="btn sm" data-act="backup">${ic('download')}Baixar backup</button></div>`;
 }
 
 /* filtros globais (componente) */
